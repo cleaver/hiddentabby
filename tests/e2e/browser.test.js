@@ -210,6 +210,10 @@ test("packaged HiddenTabby manages real Chromium tabs and windows", { timeout: 1
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
       });
+      if (request.url === "/pinned-link-source") {
+        response.end('<!doctype html><title>Pinned link source</title><a href="/pinned-link-child" target="_blank">Open tab</a>');
+        return;
+      }
       response.end('<!doctype html><link rel="icon" type="image/svg+xml" href="/favicon.svg"><title>Placeholder Joined</title><main>Local HiddenTabby fixture</main>');
     });
     await new Promise((resolveListen, rejectListen) => {
@@ -674,6 +678,63 @@ test("packaged HiddenTabby manages real Chromium tabs and windows", { timeout: 1
       + ")}; })()");
     assert.match(menuEvidence.root, /duplicate/i, "The tab-strip move menu root should be registered in Chromium.");
     assert.match(menuEvidence.group, /duplicate/i, "Each group should have a registered tab-strip destination.");
+
+    const pinnedLinkUrl = new URL("/pinned-link-source", fixtureUrl).href;
+    const linkWindow = await popup.client.evaluate(`(async () => {
+      const window = await chrome.windows.create({url: ${JSON.stringify(pinnedLinkUrl)}});
+      const [tab] = await chrome.tabs.query({windowId: window.id});
+      await chrome.tabs.update(tab.id, {pinned: true});
+      return {id: window.id, pinnedTabId: tab.id};
+    })()`);
+    const linkSource = await waitFor(
+      async () => (await browserTargets(endpointUrl)).find((target) => target.url === pinnedLinkUrl),
+      Boolean,
+      "pinned link source page",
+    );
+    const linkClient = await DevToolsClient.connect(linkSource.webSocketDebuggerUrl);
+    browserClients.push(linkClient);
+    const point = await waitFor(() => linkClient.evaluate(`(() => {
+      const rect = document.querySelector("a")?.getBoundingClientRect();
+      return rect && {x: rect.x + rect.width / 2, y: rect.y + rect.height / 2};
+    })()`), Boolean, "pinned source link");
+    const childIds = [];
+    for (const count of [1, 2]) {
+      await popup.client.evaluate(`chrome.tabs.update(${linkWindow.pinnedTabId}, {active: true})`);
+      await linkClient.send("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1 });
+      await linkClient.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 });
+      const children = await waitFor(
+        () => popup.client.evaluate(`chrome.tabs.query({windowId: ${linkWindow.id}}).then(
+          (tabs) => tabs.filter((tab) => tab.url?.endsWith("/pinned-link-child")))`),
+        (tabs) => tabs.length === count,
+        "tabs opened by clicking a link in the pinned tab",
+      );
+      childIds.splice(0, childIds.length, ...children.map((tab) => tab.id));
+      await waitFor(
+        () => readState(popup.client),
+        (state) => state.windows.some((window) => window.pinnedTabIds.includes(linkWindow.pinnedTabId))
+          && childIds.every((id) => state.tabs.some((tab) => tab.browserTabId === id
+            && tab.groupId === state.activeGroupId && tab.status === "open")),
+        "HiddenTabby tracks every child tab in the active group",
+      );
+      if (count === 1) {
+        assert.equal(children[0].groupId, -1, "A single managed tab stays natively ungrouped.");
+      } else {
+        await waitFor(
+          () => popup.client.evaluate(`Promise.all(${JSON.stringify(childIds)}.map((id) =>
+            chrome.tabs.get(id).then((tab) => tab.groupId)))`),
+          ([first, second]) => first >= 0 && first === second,
+          "both child tabs join the same native group",
+        );
+      }
+    }
+    await popup.client.evaluate(`chrome.tabs.remove(${JSON.stringify(childIds)})`);
+    await waitFor(
+      () => readState(popup.client),
+      (state) => state.tabs.every((tab) => !childIds.includes(tab.browserTabId)),
+      "pinned link child cleanup",
+    );
+    await popup.client.evaluate(`chrome.windows.remove(${linkWindow.id})`);
+    await popup.client.evaluate(`chrome.windows.update(${controllerTab.windowId}, {focused: true})`);
 
     const firstWindowId = controllerTab.windowId;
     const firstWindowTabs = await popup.client.evaluate("(async () => { const tab=await chrome.tabs.create({url:'data:text/html,<title>Chromium QA Tab</title>',active:false}); const pin=await chrome.tabs.create({url:'data:text/html,<title>Pinned QA Tab</title>',active:false}); await chrome.tabs.update(pin.id,{pinned:true}); return {tabId:tab.id,pinnedTabId:pin.id}; })()");
