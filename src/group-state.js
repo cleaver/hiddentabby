@@ -1,4 +1,4 @@
-export const STATE_VERSION = 2;
+export const STATE_VERSION = 3;
 export const DEFAULT_GROUP_NAME = "Main";
 export const DEFAULT_GROUP_COLOR = "grey";
 

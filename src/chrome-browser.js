@@ -1,6 +1,6 @@
 export function createChromeBrowserApi(chromeApi = globalThis.chrome) {
-  if (!chromeApi?.tabs || !chromeApi?.windows || !chromeApi?.tabGroups) {
-    throw new Error("Chromium tab, window, and tab-group APIs are required.");
+  if (!chromeApi?.tabs || !chromeApi?.windows) {
+    throw new Error("Chromium tab and window APIs are required.");
   }
 
   const placeholderUrl = chromeApi.runtime.getURL("placeholder.html");
@@ -159,61 +159,6 @@ export function createChromeBrowserApi(chromeApi = globalThis.chrome) {
           && (tab.url ?? tab.pendingUrl ?? "") === snapshot.url
           && (!snapshot.title || !tab.title || tab.title === snapshot.title));
       return tabs.sort((a, b) => Math.abs(a.index - snapshot.index) - Math.abs(b.index - snapshot.index))[0] ?? null;
-    },
-
-    async adoptInitialTabs(state) {
-      for (const window of state.windows.filter((item) => item.isOpen)) {
-        const tabs = await chromeApi.tabs.query({ windowId: window.browserWindowId });
-        const normalUnpinned = tabs.filter((tab) => !tab.incognito && !tab.pinned);
-        const groupedIds = normalUnpinned.filter((tab) => tab.groupId >= 0).map((tab) => tab.id);
-        if (groupedIds.length) await chromeApi.tabs.ungroup(groupedIds);
-
-        for (const group of state.groups) {
-          await this.groupManagedTabs(state, group.id, window.browserWindowId);
-        }
-      }
-    },
-
-    async groupManagedTabs(state, groupId, browserWindowId) {
-      const group = state.groups.find((candidate) => candidate.id === groupId);
-      if (!group) return;
-      const managedIds = new Set(state.tabs
-        .filter((tab) => tab.groupId === groupId
-          && tab.browserWindowId === browserWindowId
-          && tab.status === "open")
-        .map((tab) => tab.browserTabId));
-      const liveTabs = await chromeApi.tabs.query({ windowId: browserWindowId });
-      const tabs = liveTabs.filter((tab) => !tab.incognito && !tab.pinned && managedIds.has(tab.id));
-      if (!tabs.length) return;
-      if (tabs.length === 1) {
-        if (tabs[0].groupId >= 0) await chromeApi.tabs.ungroup([tabs[0].id]);
-        return;
-      }
-
-      const nativeGroupIds = new Set(tabs.filter((tab) => tab.groupId >= 0).map((tab) => tab.groupId));
-      const [nativeGroupId] = nativeGroupIds;
-      for (const otherGroupId of nativeGroupIds) {
-        if (otherGroupId !== nativeGroupId) {
-          const ungroupIds = tabs.filter((tab) => tab.groupId === otherGroupId).map((tab) => tab.id);
-          await chromeApi.tabs.ungroup(ungroupIds);
-        }
-      }
-      const tabIds = tabs.map((tab) => tab.id);
-      const resolvedGroupId = Number.isInteger(nativeGroupId)
-        ? await chromeApi.tabs.group({ tabIds, groupId: nativeGroupId })
-        : await chromeApi.tabs.group({
-          tabIds,
-          createProperties: { windowId: browserWindowId },
-        });
-      await chromeApi.tabGroups.update(resolvedGroupId, { title: group.name, color: group.color });
-    },
-
-    async updateNativeGroups(state) {
-      for (const window of state.windows.filter((item) => item.isOpen)) {
-        for (const group of state.groups) {
-          await this.groupManagedTabs(state, group.id, window.browserWindowId);
-        }
-      }
     },
 
     async createMoveMenu(state) {

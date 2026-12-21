@@ -14,7 +14,7 @@ Use the toolbar popup to switch groups or create one. Choose **Manage groups** f
 
 Restored background tabs are unloaded after group switches by default and reload when selected. To keep them loaded, check **Keep restored background tabs loaded** on the extension's **Details** page from `chrome://extensions` in Chrome or `brave://extensions` in Brave.
 
-When only one tab from a HiddenTabby group is open in a window, HiddenTabby leaves it outside the browser's native tab group to avoid the browser's confirmation when closing that last tab. The tab remains assigned to its HiddenTabby group.
+HiddenTabby stores workspace membership locally. Use its popup or Workspace Manager to see which workspace is active. Browser tab groups saved by older versions are managed separately in the browser’s Tab Groups menu.
 
 ## Restore behavior and privacy
 
@@ -22,9 +22,9 @@ Inactive group tabs are closed so that windows can show only the selected group.
 
 Deleting an open tab in the Workspace Manager closes its window if that tab was the window's last tab; otherwise, only the selected tab closes. Pinned tabs keep their window open. If the full-page Workspace Manager is itself the only tab in its window, its Delete action is disabled. This is separate from group switching, which still uses a temporary placeholder when needed to keep a window usable.
 
-HiddenTabby asks the browser Sessions API to restore closed tabs, then falls back to their saved URLs when no session is available. A restored page may lose unsaved form data, in-memory state, or running scripts. Closing a nonfinal normal window manually forgets the active group's tabs in that window; saved tabs from inactive groups that share the logical window remain available. Closing the final normal window preserves useful group snapshots for the next browser start. This applies only to the final window: windows closed earlier while other normal windows remained are forgotten.
+HiddenTabby asks the browser Sessions API to restore closed tabs, then falls back to their saved URLs when no session is available. Tabs last closed in a browser group and snapshots from older versions restore from their saved URLs so they cannot recreate native groups. A restored page may lose unsaved form data, in-memory state, or running scripts. Closing a nonfinal normal window manually forgets the active group's tabs in that window; saved tabs from inactive groups that share the logical window remain available. Closing the final normal window preserves useful group snapshots for the next browser start. This applies only to the final window: windows closed earlier while other normal windows remained are forgotten.
 
-Group and tab metadata, including page titles and URLs, stays in `chrome.storage.local` in the current browser profile so HiddenTabby can manage and restore workspaces. HiddenTabby does not sync or upload this data to an external service. See the [Privacy Policy](PRIVACY.md). The extension requests `tabs` and `tabGroups` to inspect/manage groups, `sessions` for tab restoration, `contextMenus` for the tab-strip move action, and `storage` for local persistence.
+Group and tab metadata, including page titles and URLs, stays in `chrome.storage.local` in the current browser profile so HiddenTabby can manage and restore workspaces. HiddenTabby does not sync or upload this data to an external service. See the [Privacy Policy](PRIVACY.md). The extension requests `tabs` to inspect and manage tabs, `sessions` for tab restoration, `contextMenus` for the tab-strip move action, and `storage` for local persistence.
 
 HiddenTabby manages tab workspaces only. Brave Containers are separate browser features; HiddenTabby does not detect or manage Container membership.
 
@@ -42,7 +42,7 @@ npm run test:e2e
 npm run test:e2e:brave
 ```
 
-The package command requires the system zip utility and writes `dist/HiddenTabby.zip` with the runtime extension files and MIT license. The packaged E2E commands require `unzip` and the installed Linux browsers at `/usr/bin/chromium` and `/usr/bin/brave`. They load the ZIP contents in headless browser profiles, exercise real tab/window/group/session/storage APIs, cover first-run adoption over existing native groups, enable incognito access and verify private tabs stay excluded, open and use the action popup and full-page manager, verify service-worker idle suspension/wake, and confirm state across a browser restart. Chromium closes its final normal window and restores its dormant tabs; Brave keeps the last normal window open in this headless setup. The runs save wide and narrow manager screenshots under `test-results/` and discard their profiles.
+The package command requires the system zip utility and writes `dist/HiddenTabby.zip` with the runtime extension files and MIT license. The packaged E2E commands require `unzip` and the installed Linux browsers at `/usr/bin/chromium` and `/usr/bin/brave`. They load the ZIP contents in headless browser profiles, exercise real tab/window/session/storage APIs, cover first-run workspace tracking alongside existing browser groups, enable incognito access and verify private tabs stay excluded, open and use the action popup and full-page manager, verify service-worker idle suspension/wake, and confirm state across a browser restart. Chromium closes its final normal window and restores its dormant tabs; Brave keeps the last normal window open in this headless setup. The runs save wide and narrow manager screenshots under `test-results/` and discard their profiles.
 
 Toolbar and extension-list icons are generated in `icons/` from the source illustration `hidden-tabby.png`; the workspace manager uses a high-resolution variant. Runtime icons are included in the package.
 
