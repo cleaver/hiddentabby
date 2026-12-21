@@ -81,16 +81,13 @@ export class WorkspaceController {
   async renameGroup(groupId, name) {
     await this.initialize();
     const state = await this.#store.update((current) => renameGroup(current, groupId, name));
-    await this.#browser.updateNativeGroups(state);
     await this.#browser.createMoveMenu(state);
     return state;
   }
 
   async recolorGroup(groupId, color) {
     await this.initialize();
-    const state = await this.#store.update((current) => recolorGroup(current, groupId, color));
-    await this.#browser.updateNativeGroups(state);
-    return state;
+    return this.#store.update((current) => recolorGroup(current, groupId, color));
   }
 
   async reorderGroups(orderedIds) {
@@ -238,8 +235,6 @@ export class WorkspaceController {
         ? adoptLiveTabSnapshot(current, snapshot, tab)
         : assignTab(current, { ...tab, windowKey: logicalWindow?.id });
     });
-    const record = managed.tabs.find((item) => item.browserTabId === tab.id);
-    if (record && !tab.pinned) await this.#browser.groupManagedTabs(managed, record.groupId, tab.windowId);
     const stillLive = await this.#browser.getTab(tab.id).catch(() => null);
     if (stillLive) return managed;
 
@@ -264,18 +259,11 @@ export class WorkspaceController {
       : !isPlaceholderTab(this.#browser, tab);
     if (placeholderWindow && navigatedOffPlaceholder) {
       const promotedTab = navigatedUrl ? { ...tab, url: navigatedUrl } : tab;
-      const promoted = await this.#store.update((current) => promotePlaceholder(current, promotedTab));
-      const record = promoted.tabs.find((item) => item.browserTabId === tabId);
-      if (record) await this.#browser.groupManagedTabs(promoted, record.groupId, tab.windowId);
-      return promoted;
+      return this.#store.update((current) => promotePlaceholder(current, promotedTab));
     }
 
     const existing = state.tabs.find((item) => item.browserTabId === tabId);
-    if (tab.pinned) {
-      const updated = await this.#store.update((current) => assignTab(current, tab));
-      if (existing) await this.#browser.groupManagedTabs(updated, existing.groupId, tab.windowId);
-      return updated;
-    }
+    if (tab.pinned) return this.#store.update((current) => assignTab(current, tab));
     if (!existing) {
       // Chromium can emit the discard update with a replacement ID before discard() resolves.
       // The switch checkpoint will associate that ID with its existing snapshot.
@@ -285,14 +273,11 @@ export class WorkspaceController {
 
     if (existing.browserWindowId !== tab.windowId) {
       const destinationWindow = state.windows.find((window) => window.browserWindowId === tab.windowId);
-      const moved = await this.#store.update((current) => assignTab(
+      return this.#store.update((current) => assignTab(
         current,
         { ...tab, windowKey: destinationWindow?.id },
         existing.groupId,
       ));
-      await this.#browser.groupManagedTabs(moved, existing.groupId, existing.browserWindowId);
-      await this.#browser.groupManagedTabs(moved, existing.groupId, tab.windowId);
-      return moved;
     }
 
     return this.#store.update((current) => ({
@@ -348,7 +333,6 @@ export class WorkspaceController {
       return state;
     }
 
-    const removedTab = state.tabs.find((tab) => tab.browserTabId === tabId);
     const preserveWindowSnapshots = removeInfo.isWindowClosing
       && await this.#isFinalNormalWindowClose(removeInfo.windowId);
     const effectiveRemoveInfo = removeInfo.isWindowClosing
@@ -356,9 +340,6 @@ export class WorkspaceController {
       : removeInfo;
     const updated = await this.#store.update((current) => handleTabRemoved(current, tabId, effectiveRemoveInfo));
     if (!removeInfo.isWindowClosing) {
-      if (removedTab) {
-        await this.#browser.groupManagedTabs(updated, removedTab.groupId, removeInfo.windowId);
-      }
       await this.#ensurePlaceholder(removeInfo.windowId);
       return this.#store.snapshot();
     }
@@ -397,16 +378,11 @@ export class WorkspaceController {
     const state = this.#store.snapshot();
     const existing = state.tabs.find((item) => item.browserTabId === tabId);
     const destinationWindow = state.windows.find((window) => window.browserWindowId === attachInfo.newWindowId);
-    const next = await this.#store.update((current) => assignTab(
+    return this.#store.update((current) => assignTab(
       current,
       { ...tab, windowId: attachInfo.newWindowId, index: attachInfo.newPosition, windowKey: destinationWindow?.id },
       existing?.groupId ?? current.activeGroupId,
     ));
-    if (existing && existing.browserWindowId !== attachInfo.newWindowId) {
-      await this.#browser.groupManagedTabs(next, existing.groupId, existing.browserWindowId);
-    }
-    await this.#browser.groupManagedTabs(next, existing?.groupId ?? next.activeGroupId, attachInfo.newWindowId);
-    return next;
   }
 
   async onTabActivated(activeInfo) {
@@ -526,7 +502,6 @@ export class WorkspaceController {
           closeRecords: shouldClose ? [snapshotTab(currentRecord)] : [],
           shouldClose,
           shouldRestore,
-          shouldGroup: movedRecord.status === "open" && movedRecord.groupId !== currentRecord.groupId,
           noop: currentRecord.groupId === destinationGroupId,
         };
       },
@@ -550,7 +525,6 @@ export class WorkspaceController {
       return this.#applyStartupTabRemovals(state, initial);
     });
     if (state.operations.length) await this.#store.resumePending(this.#recoveryHandlers());
-    let adoptInitialTabs = this.#store.didCreateInitialState;
     do {
       // Keep original IDs until all startup API calls and removal writes finish.
       while (this.#startupRemovalCount() > processedRemovals) {
@@ -561,9 +535,6 @@ export class WorkspaceController {
         });
       }
       state = this.#store.snapshot();
-      if (adoptInitialTabs) await this.#browser.adoptInitialTabs(state);
-      else await this.#browser.updateNativeGroups(state);
-      adoptInitialTabs = false;
       await this.#browser.createMoveMenu(state);
     } while (this.#startupRemovalCount() > processedRemovals);
     this.#startupTabRemovals.clear();
@@ -755,17 +726,10 @@ export class WorkspaceController {
       }
     }
     await this.#browser.removeTabs([...tabIds]);
-    if (closeRecord) {
-      await this.#browser.groupManagedTabs(
-        this.#store.snapshot(),
-        closeRecord.groupId,
-        closeRecord.browserWindowId,
-      );
-    }
     const newSessions = (await this.#browser.getRecentlyClosed().catch(() => []))
       .filter((session) => session.tab?.sessionId
         && !oldSessions.some((old) => old.tab?.sessionId === session.tab.sessionId));
-    const sessionId = closeRecord
+    const sessionId = closeRecord && reconciliation.ungroupedTabIds.has(closeRecord.browserTabId)
       ? matchClosedSessions([closeRecord], newSessions).get(closeRecord.id)
       : null;
     if (sessionId) {
@@ -790,6 +754,7 @@ export class WorkspaceController {
     const liveWindowIds = new Set(windows.map((window) => window.id));
     const liveTabs = windows.flatMap((window) => window.tabs ?? []);
     const liveTabIds = new Set(liveTabs.map((tab) => tab.id));
+    const ungroupedTabIds = new Set(liveTabs.filter((tab) => tab.groupId === -1).map((tab) => tab.id));
     const pinnedTabIds = new Set(liveTabs.filter((tab) => tab.pinned && !tab.incognito).map((tab) => tab.id));
     const earlyRemovals = this.#preCloseTabRemovals.get(operation.id) ?? new Set();
     const missingRecords = closeRecords.filter((record) => Number.isInteger(record.browserTabId)
@@ -812,7 +777,7 @@ export class WorkspaceController {
       || missingBrowserTabIds.size > 0 && missingRecords.some((record) => pinnedTabIds.has(record.browserTabId));
 
     if (!payloadChanged) {
-      return { state: initialState, closeRecords: nextCloseRecords, closingTabIds: nextClosingTabIds };
+      return { state: initialState, closeRecords: nextCloseRecords, closingTabIds: nextClosingTabIds, ungroupedTabIds };
     }
 
     const nextState = await checkpoint((current) => ({
@@ -834,7 +799,7 @@ export class WorkspaceController {
     }));
     for (const tabId of missingBrowserTabIds) earlyRemovals.delete(tabId);
     if (!earlyRemovals.size) this.#preCloseTabRemovals.delete(operation.id);
-    return { state: nextState, closeRecords: nextCloseRecords, closingTabIds: nextClosingTabIds };
+    return { state: nextState, closeRecords: nextCloseRecords, closingTabIds: nextClosingTabIds, ungroupedTabIds };
   }
 
   #cleanupOperationTracking() {
@@ -855,17 +820,6 @@ export class WorkspaceController {
     if (payload.noop) return { moved: false };
     if (payload.shouldClose) return this.#performMoveTab(operation, state, checkpoint);
     if (payload.shouldRestore) return this.#performGroupSwitch(operation, state, checkpoint);
-    if (payload.shouldGroup) {
-      const record = state.tabs.find((tab) => tab.id === payload.recordId);
-      if (record?.status === "open") {
-        const sourceGroupId = payload.closeRecord?.groupId;
-        const sourceWindowId = payload.closeRecord?.browserWindowId;
-        if (Number.isInteger(sourceWindowId) && sourceGroupId !== payload.destinationGroupId) {
-          await this.#browser.groupManagedTabs(state, sourceGroupId, sourceWindowId);
-        }
-        await this.#browser.groupManagedTabs(state, payload.destinationGroupId, record.browserWindowId);
-      }
-    }
     return { moved: true };
   }
 
@@ -1153,6 +1107,7 @@ export class WorkspaceController {
         break;
       }
     }
+    const { ungroupedTabIds } = reconciliation;
     try {
       await this.#browser.removeTabs([...closingTabIds]);
     } catch (error) {
@@ -1177,6 +1132,10 @@ export class WorkspaceController {
         && !recentlyClosedBefore.some((old) => old.tab?.sessionId === sessionId);
     });
     const sessionAssignments = matchClosedSessions(closeRecords, newSessions);
+    // Restoring a grouped tab's session can recreate its native group.
+    for (const record of closeRecords) {
+      if (!ungroupedTabIds.has(record.browserTabId)) sessionAssignments.delete(record.id);
+    }
     if (sessionAssignments.size) {
       state = await checkpoint((current) => ({
         ...current,
@@ -1740,10 +1699,6 @@ export class WorkspaceController {
       await this.#browser.orderTabs(orderedTabIds, window.browserWindowId).catch((error) => {
         failures.push(`Could not restore tab order in window ${window.browserWindowId}: ${error.message}`);
       });
-      await this.#browser.groupManagedTabs(state, destinationGroupId, window.browserWindowId).catch((error) => {
-        failures.push(`Could not apply the native tab group in window ${window.browserWindowId}: ${error.message}`);
-      });
-
       const lastActive = groupTabs.find((tab) => tab.lastActive)
         ?? groupTabs.sort((a, b) => a.index - b.index)[0];
       if (lastActive?.browserTabId !== null && Number.isInteger(lastActive?.browserTabId)) {

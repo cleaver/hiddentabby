@@ -12,19 +12,19 @@ Build one Manifest V3 extension for Chrome and Brave that brings the main tab-or
 - Maintain one designated main group independently of its editable display name. Its initial and replacement name is `Main`; users can rename it. If another group already uses `Main`, a replacement gets the next available name, such as `Main (2)`. Deleting any group closes all its member tabs across windows and removes its saved group/tab records. Show a confirmation warning with the group name and number of tabs that will close; this does not erase browser history. Never reassign or restore tabs closed by group deletion.
 - Add the current tab to a group and move existing tabs between groups.
 - Manage every unpinned tab in a group; keep pinned tabs pinned and outside groups. During a group switch, if a window has no tabs in the selected group, keep it open with a temporary, ungrouped New Tab placeholder. Assign that tab to the active group if the user navigates it; remove the placeholder when a group tab is restored to the window. Workspace Manager tab deletion follows the separate window-close rule below.
-- On first run, create a `Main` group and assign all currently open unpinned tabs across normal windows to it, replacing any existing native group assignments for those tabs.
+- On first run, create a `Main` group and assign all currently open unpinned tabs across normal windows to it. Preserve existing browser group assignments during adoption.
 - Assign newly opened unpinned tabs to the currently active group. Creating a new group from the popup must not activate it.
 - Add a tab-strip right-click action to move the clicked tab into another group. Moving it to an inactive group closes/saves it immediately and does not switch the active group.
 - Switch groups and return to the last active tab in each group.
 - Preserve group membership across browser restarts.
 - Make group definitions available across browser windows. Treat a switch as global: close tabs in inactive groups across normal windows and restore the selected group's tabs in their original windows.
 - Keep windows open across global switches with the temporary New Tab placeholder described above; it is not group content or a saved tab.
-- Avoid Chromium's native “Close tab and delete group?” prompt when closing a group's last tab in a window. Apply native tab grouping only when at least two unpinned tabs from the same HiddenTabby group are open in that window. Keep singleton tabs logically assigned to HiddenTabby but native-ungrouped; regroup when a second tab joins. Closing the singleton removes that tab/window's membership while leaving the HiddenTabby group intact.
+- Track workspace membership in local extension storage. Workspace switches do not create browser tab groups.
 - Use the toolbar popup for group switching and provide a link from it to a full-page manager for group management.
 
 ## Platform Constraint
 
-Chrome's native tab group API supports titles, colors, and collapsing groups. Simple Tab Groups uses Firefox's tabHide permission to hide tabs. The Chrome extension APIs reviewed do not expose equivalent tab hiding. The user chose a saved-workspace model: close tabs in inactive groups and restore them when selected. Prefer Chrome's Sessions API to restore recently closed tabs by session ID, with saved tab data as a fallback. Closing a tab can lose live page state such as unsaved form contents or running scripts; URL/session restoration cannot guarantee that state is preserved. Chrome native tab groups are window-scoped, so the extension should maintain logical group definitions and per-window tab membership, then coordinate a global switch across those windows.
+Simple Tab Groups uses Firefox's tabHide permission to hide tabs. The Chrome extension APIs reviewed do not expose equivalent tab hiding. The user chose a saved-workspace model: close tabs in inactive groups and restore them when selected. Prefer Chrome's Sessions API to restore recently closed tabs by session ID, with saved tab data as a fallback. Closing a tab can lose live page state such as unsaved form contents or running scripts; URL/session restoration cannot guarantee that state is preserved. The extension maintains workspace definitions and per-window tab membership and coordinates global switches across those windows.
 
 ## Browser-specific Features
 
@@ -56,7 +56,7 @@ Search and keyboard navigation, drag-and-drop, group sorting, JSON backup and re
 - Support Linux for the initial release; defer Windows and macOS verification.
 - Use Chromium as the accepted proxy for Chrome verification; require separate Brave checks. A Google Chrome installation/run is not an initial release gate.
 - Target current stable Chrome and Brave releases and releases from roughly the preceding three months; set exact minimum versions at release time.
-- Request only the `tabs`, `tabGroups`, `sessions`, `contextMenus`, and `storage` permissions needed by the feature set. Explain that `sessions` restores closed group tabs and `contextMenus` adds the tab-strip move action.
+- Request only the `tabs`, `sessions`, `contextMenus`, and `storage` permissions needed by the feature set. Explain that `sessions` restores closed group tabs and `contextMenus` adds the tab-strip move action.
 
 ## References
 

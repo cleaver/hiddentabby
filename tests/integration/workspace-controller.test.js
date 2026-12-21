@@ -39,10 +39,7 @@ function browserHarness(windows) {
     async getTab(tabId) {
       return structuredClone(windows.flatMap((window) => window.tabs ?? []).find((tab) => tab.id === tabId));
     },
-    async adoptInitialTabs(state) { calls.push(["adopt", state]); },
-    async updateNativeGroups(state) { calls.push(["updateGroups", state]); },
     async createMoveMenu(state) { calls.push(["menu", state]); },
-    async groupManagedTabs(state, groupId, windowId) { calls.push(["group", groupId, windowId]); },
     async removeTabs(ids) {
       calls.push(["remove", ids]);
       for (const window of windows) window.tabs = (window.tabs ?? []).filter((tab) => !ids.includes(tab.id));
@@ -120,8 +117,8 @@ function normalWindow(id = 10) {
     type: "normal",
     incognito: false,
     tabs: [
-      { id: id * 10 + 1, windowId: id, index: 0, groupId: 4, url: "https://one.example", title: "One" },
-      { id: id * 10 + 2, windowId: id, index: 1, groupId: 4, pinned: true, url: "https://pinned.example", title: "Pinned" },
+      { id: id * 10 + 1, windowId: id, index: 0, groupId: -1, url: "https://one.example", title: "One" },
+      { id: id * 10 + 2, windowId: id, index: 1, groupId: -1, pinned: true, url: "https://pinned.example", title: "Pinned" },
     ],
   };
 }
@@ -147,15 +144,13 @@ function windowWithThreeTabs() {
 test("first startup adopts only normal unpinned tabs into Main", async () => {
   const privateWindow = { id: 50, type: "normal", incognito: true, tabs: [{ id: 501, windowId: 50, url: "https://private.example" }] };
   const popupWindow = { id: 51, type: "popup", incognito: false, tabs: [{ id: 511, windowId: 51, url: "https://popup.example" }] };
-  const { controller, calls } = setup([normalWindow(), privateWindow, popupWindow]);
+  const { controller } = setup([normalWindow(), privateWindow, popupWindow]);
   const state = await controller.getState();
 
   assert.equal(state.groups.length, 1);
   assert.equal(state.groups[0].name, "Main");
   assert.deepEqual(state.tabs.map((tab) => tab.browserTabId), [101]);
   assert.deepEqual(state.windows[0].pinnedTabIds, [102]);
-  assert.equal(calls.filter(([name]) => name === "adopt").length, 1);
-  assert.equal(calls.some(([name]) => name === "updateGroups"), false);
 });
 
 test("restart reconciles live tabs and does not repeat first-run adoption", async () => {
@@ -163,15 +158,13 @@ test("restart reconciles live tabs and does not repeat first-run adoption", asyn
   const first = setup(windows);
   const initial = await first.controller.getState();
   const storage = first.storage;
-  const { browser, calls } = browserHarness(windows);
+  const { browser } = browserHarness(windows);
   const store = new StateStore(storage, { createInitialState: createInitialStateFactory(browser) });
   const restarted = new WorkspaceController({ store, browser });
 
   const state = await restarted.getState();
   assert.equal(state.tabs.length, 1);
   assert.equal(state.tabs[0].groupId, initial.activeGroupId);
-  assert.equal(calls.some(([name]) => name === "adopt"), false);
-  assert.equal(calls.filter(([name]) => name === "updateGroups").length, 1);
 });
 
 test("restart with changed tab IDs and titles reuses the saved record on switching", async () => {
@@ -643,25 +636,25 @@ test("multiple closes arriving during startup persistence forget only the closed
     "The removals must also be durable.");
 });
 
-test("a close delivered during native-group setup still uses its original startup identity", async () => {
+test("a close delivered during context menu setup still uses its original startup identity", async () => {
   const windows = [normalWindow()];
   const first = setup(windows);
   const initial = await first.controller.getState();
   windows[0].tabs = windows[0].tabs.filter((tab) => tab.id !== 101);
-  let nativeSetupStarted;
-  let releaseNativeSetup;
-  const nativeStarted = new Promise((resolve) => { nativeSetupStarted = resolve; });
-  const nativeReleased = new Promise((resolve) => { releaseNativeSetup = resolve; });
-  first.browser.updateNativeGroups = async () => {
-    nativeSetupStarted();
-    await nativeReleased;
+  let menuSetupStarted;
+  let releaseMenuSetup;
+  const menuStarted = new Promise((resolve) => { menuSetupStarted = resolve; });
+  const menuReleased = new Promise((resolve) => { releaseMenuSetup = resolve; });
+  first.browser.createMoveMenu = async () => {
+    menuSetupStarted();
+    await menuReleased;
   };
   const store = new StateStore(first.storage, { createInitialState: createInitialStateFactory(first.browser) });
   const restarted = new WorkspaceController({ store, browser: first.browser });
   const starting = restarted.getState();
-  await nativeStarted;
+  await menuStarted;
   const removal = restarted.onTabRemoved(101, { windowId: 10, isWindowClosing: false });
-  releaseNativeSetup();
+  releaseMenuSetup();
   await Promise.all([starting, removal]);
 
   assert.equal((await restarted.getState()).tabs.some((tab) => tab.id === initial.tabs[0].id), false);
@@ -795,7 +788,7 @@ test("placeholder keys reconnect empty windows to their stable records after bro
 
 test("new tabs join the active group while incognito and placeholders are ignored", async () => {
   const windows = [normalWindow()];
-  const { controller, calls } = setup(windows);
+  const { controller } = setup(windows);
   const initial = await controller.getState();
   const newTab = {
     id: 103, windowId: 10, index: 2, url: "https://new.example", title: "New",
@@ -816,7 +809,6 @@ test("new tabs join the active group while incognito and placeholders are ignore
     pendingUrl: "chrome-extension://test/placeholder.html?window=logical-window",
   });
   assert.equal(afterPlaceholder.tabs.some((tab) => tab.browserTabId === 105), false);
-  assert.equal(calls.some(([name, id]) => name === "group" && id === initial.activeGroupId), true);
 });
 
 test("restored tab creation reconnects a closed snapshot instead of duplicating it", async () => {
@@ -889,8 +881,10 @@ test("tab creation events that race with removal do not leave stale open records
     title: "Raced away",
   };
   windows[0].tabs.push(createdTab);
-  browser.groupManagedTabs = async () => {
-    windows[0].tabs = windows[0].tabs.filter((tab) => tab.id !== createdTab.id);
+  const getTab = browser.getTab.bind(browser);
+  browser.getTab = async (id) => {
+    if (id === createdTab.id) return null;
+    return getTab(id);
   };
 
   const state = await controller.onTabCreated(createdTab);
@@ -900,24 +894,19 @@ test("tab creation events that race with removal do not leave stale open records
 test("pinning removes a tab from groups and unpinning assigns it to the active group", async () => {
   const window = normalWindow();
   window.tabs.push({ id: 103, windowId: 10, index: 2, url: "https://second.example", title: "Second" });
-  const { controller, calls } = setup([window]);
+  const { controller } = setup([window]);
   await controller.getState();
-  const groupId = (await controller.getState()).activeGroupId;
   const pinned = await controller.onTabUpdated(101, { pinned: true }, {
     id: 101, windowId: 10, pinned: true, index: 0, url: "https://one.example", title: "One",
   });
   assert.equal(pinned.tabs.some((tab) => tab.browserTabId === 101), false);
   assert.deepEqual(pinned.windows[0].pinnedTabIds.sort(), [101, 102]);
-  assert.deepEqual(calls.at(-1), ["group", groupId, 10],
-    "Pinning one of two members must refresh the remaining singleton native grouping.");
 
   const unpinned = await controller.onTabUpdated(101, { pinned: false }, {
     id: 101, windowId: 10, pinned: false, index: 0, url: "https://one.example", title: "One",
   });
   assert.equal(unpinned.tabs.find((tab) => tab.browserTabId === 101).groupId, unpinned.activeGroupId);
   assert.equal(unpinned.windows[0].pinnedTabIds.includes(101), false);
-  assert.deepEqual(calls.at(-1), ["group", groupId, 10],
-    "Unpinning a second member must restore native grouping for the two managed tabs.");
 });
 
 test("tab updates retain a meaningful pending destination URL", async () => {
@@ -935,7 +924,7 @@ test("tab updates retain a meaningful pending destination URL", async () => {
 });
 
 test("placeholder navigation promotes it into the active group", async () => {
-  const { controller, store, browser, calls } = setup();
+  const { controller, store, browser } = setup();
   await controller.getState();
   await store.update((state) => ({
     ...state,
@@ -947,7 +936,6 @@ test("placeholder navigation promotes it into the active group", async () => {
 
   assert.equal(state.tabs.find((tab) => tab.browserTabId === 900).groupId, state.activeGroupId);
   assert.equal(state.windows[0].placeholderTabId, null);
-  assert.deepEqual(calls.at(-1), ["group", state.activeGroupId, 10]);
   assert.equal(browser.isPlaceholderUrl("https://promoted.example"), false);
 });
 
@@ -975,7 +963,7 @@ test("placeholder promotion uses the navigation URL while the tab still reports 
 });
 
 test("manual tab close forgets one record while window close keeps dormant group snapshots", async () => {
-  const { controller, calls } = setup();
+  const { controller } = setup();
   const initial = await controller.getState();
   const groupId = initial.activeGroupId;
   const afterManualClose = await controller.onTabRemoved(101, { windowId: 10, isWindowClosing: false });
@@ -986,9 +974,6 @@ test("manual tab close forgets one record while window close keeps dormant group
   assert.equal(afterManualClose.windows[0].placeholderTabId, null,
     "The still-open pinned tab keeps the window usable without a placeholder.");
   assert.deepEqual(afterManualClose.windows[0].pinnedTabIds, [102]);
-  assert.ok(calls.some(([name, nativeGroupId, windowId]) => name === "group"
-    && nativeGroupId === groupId && windowId === 10),
-  "Manual close reconciles native membership for the now-empty group/window pair.");
 
   const { controller: windowController } = setup();
   await windowController.getState();
@@ -1112,10 +1097,10 @@ test("a manual close during an inactive-group move removes the pending moved sna
     "An inactive-group move must not retain a tab manually closed before its close request.");
 });
 
-test("closing a tab refreshes native grouping for the remaining tabs in its window", async () => {
+test("closing a tab preserves the workspace membership of remaining tabs", async () => {
   const window = normalWindow();
   window.tabs.push({ id: 103, windowId: 10, index: 2, url: "https://second.example", title: "Second" });
-  const { controller, calls } = setup([window]);
+  const { controller } = setup([window]);
   const initial = await controller.getState();
   const groupId = initial.tabs.find((tab) => tab.browserTabId === 101).groupId;
 
@@ -1124,9 +1109,6 @@ test("closing a tab refreshes native grouping for the remaining tabs in its wind
   assert.equal(updated.groups.some((group) => group.id === groupId), true,
     "Closing a tab must not delete its HiddenTabby group.");
   assert.equal(updated.tabs.some((tab) => tab.browserTabId === 103 && tab.groupId === groupId), true);
-  assert.ok(calls.some(([name, nativeGroupId, windowId]) => name === "group"
-    && nativeGroupId === groupId && windowId === 10),
-  "After a close, synchronize the remaining membership so a singleton can be ungrouped natively.");
 });
 
 test("manual tab reordering updates every saved index in the affected window", async () => {
@@ -1148,15 +1130,13 @@ test("manual tab reordering updates every saved index in the affected window", a
 test("moving a tab between windows preserves its group and closes the emptied source window record", async () => {
   const windows = [normalWindow(10), normalWindow(20)];
   windows[0].tabs.push({ id: 103, windowId: 10, index: 2, url: "https://second.example", title: "Second" });
-  const { controller, calls } = setup(windows);
+  const { controller } = setup(windows);
   const initial = await controller.getState();
   const groupId = initial.activeGroupId;
   const attached = await controller.onTabAttached(101, { newWindowId: 20, newPosition: 3 });
-  assert.equal(attached.tabs.find((tab) => tab.browserTabId === 101).browserWindowId, 20);
-  assert.deepEqual(calls.filter(([name]) => name === "group").slice(-2), [
-    ["group", groupId, 10],
-    ["group", groupId, 20],
-  ], "Cross-window transfer must refresh both the source singleton and destination native group.");
+  const moved = attached.tabs.find((tab) => tab.browserTabId === 101);
+  assert.equal(moved.browserWindowId, 20);
+  assert.equal(moved.groupId, groupId);
   windows[0].tabs = [];
 
   const afterRemoval = await controller.onWindowRemoved(10);
@@ -2033,8 +2013,8 @@ test("duplicate URL sessions are matched by window and original tab index", asyn
     type: "normal",
     incognito: false,
     tabs: [
-      { id: 101, windowId: 10, index: 0, url: "https://duplicate.example", title: "Duplicate" },
-      { id: 103, windowId: 10, index: 1, url: "https://duplicate.example", title: "Duplicate" },
+      { id: 101, windowId: 10, index: 0, groupId: -1, url: "https://duplicate.example", title: "Duplicate" },
+      { id: 103, windowId: 10, index: 1, groupId: -1, url: "https://duplicate.example", title: "Duplicate" },
       { id: 102, windowId: 10, index: 2, pinned: true, url: "https://pinned.example", title: "Pinned" },
     ],
   };
@@ -2457,7 +2437,7 @@ test("a failed tab close stays journaled and is replayed after controller restar
 
 test("moving the clicked unpinned tab to an inactive group closes only that tab", async () => {
   const window = normalWindow();
-  window.tabs.push({ id: 103, windowId: 10, index: 2, url: "https://clicked.example", title: "Clicked" });
+  window.tabs.push({ id: 103, windowId: 10, index: 2, groupId: -1, url: "https://clicked.example", title: "Clicked" });
   const { controller, store, calls, browser } = setup([window]);
   const initial = await controller.getState();
   let destinationId;
@@ -2484,9 +2464,6 @@ test("moving the clicked unpinned tab to an inactive group closes only that tab"
   assert.equal(moved.tabs.find((tab) => tab.url === "https://clicked.example").status, "closed");
   assert.equal(moved.tabs.find((tab) => tab.url === "https://clicked.example").sessionId, "session-clicked");
   assert.deepEqual(calls.filter(([name]) => name === "remove").flatMap(([, ids]) => ids), [103]);
-  assert.ok(calls.some(([name, groupId, windowId]) => name === "group"
-    && groupId === initial.activeGroupId && windowId === 10),
-  "Moving one of two tabs away must refresh the source singleton's native grouping.");
   assert.equal(moved.windows[0].placeholderTabId, null);
 
   const stableRecordId = moved.tabs.find((tab) => tab.url === "https://clicked.example").id;
@@ -2615,7 +2592,7 @@ test("deleting the final managed tab leaves an unrelated live tab and creates no
 test("closing a deleted tab's window preserves another group's saved tabs for that window", async () => {
   const targetWindow = normalWindow(10);
   targetWindow.tabs = targetWindow.tabs.filter((tab) => !tab.pinned);
-  targetWindow.tabs.push({ id: 103, windowId: 10, index: 1, groupId: 4, url: "https://saved.example", title: "Saved" });
+  targetWindow.tabs.push({ id: 103, windowId: 10, index: 1, groupId: -1, url: "https://saved.example", title: "Saved" });
   const { controller, store, browser } = setup([targetWindow, normalWindow(20)]);
   const initial = await controller.getState();
   const activeTab = initial.tabs.find((tab) => tab.browserTabId === 101);

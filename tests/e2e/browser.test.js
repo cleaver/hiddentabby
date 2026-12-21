@@ -630,7 +630,7 @@ test("packaged HiddenTabby manages real Chromium tabs and windows", { timeout: 1
       "pinned controller exclusion",
     );
 
-    const preexistingNativeTabs = await popup.client.evaluate("(async()=>{const tabs=[];for(const title of ['Old Native One','Old Native Two','Old Native Three','Old Native Four'])tabs.push(await chrome.tabs.create({windowId:" + controllerTab.windowId + ",url:'data:text/html,<title>'+title+'</title>',active:false}));const firstGroup=await chrome.tabs.group({tabIds:tabs.slice(0,2).map((tab)=>tab.id)});await chrome.tabGroups.update(firstGroup,{title:'Old Native Alpha',color:'blue'});const secondGroup=await chrome.tabs.group({tabIds:tabs.slice(2).map((tab)=>tab.id)});await chrome.tabGroups.update(secondGroup,{title:'Old Native Beta',color:'green'});return{ids:tabs.map((tab)=>tab.id),titles:tabs.map((tab)=>tab.title),windowId:" + controllerTab.windowId + "};})()");
+    const preexistingNativeTabs = await popup.client.evaluate("(async()=>{const tabs=[];for(const title of ['Old Native One','Old Native Two','Old Native Three','Old Native Four'])tabs.push(await chrome.tabs.create({windowId:" + controllerTab.windowId + ",url:'data:text/html,<title>'+title+'</title>',active:false}));const firstGroup=await chrome.tabs.group({tabIds:tabs.slice(0,2).map((tab)=>tab.id)});const secondGroup=await chrome.tabs.group({tabIds:tabs.slice(2).map((tab)=>tab.id)});return{groupIds:[firstGroup,firstGroup,secondGroup,secondGroup],ids:tabs.map((tab)=>tab.id),windowId:" + controllerTab.windowId + "};})()");
     await waitFor(
       () => readState(popup.client),
       (state) => preexistingNativeTabs.ids.every((tabId) => state.tabs.some((tab) => tab.browserTabId === tabId)),
@@ -657,13 +657,10 @@ test("packaged HiddenTabby manages real Chromium tabs and windows", { timeout: 1
       "first-run adoption of pre-existing native groups",
     );
     defaultGroup = firstRunAfterNativeGroups.groups[0];
-    const nativeGroupAdoptionEvidence = await popup.client.evaluate("(async()=>{const tabs=await chrome.tabs.query({windowId:" + controllerTab.windowId + "});const nativeGroups=await chrome.tabGroups.query({windowId:" + controllerTab.windowId + "});const selected=tabs.filter((tab)=>" + JSON.stringify(preexistingNativeTabs.ids) + ".includes(tab.id));return{tabs:selected.map((tab)=>({id:tab.id,groupId:tab.groupId,pinned:tab.pinned})),groups:nativeGroups.map((group)=>({id:group.id,title:group.title}))};})()");
-    assert.equal(nativeGroupAdoptionEvidence.tabs.length, preexistingNativeTabs.ids.length);
-    assert.ok(nativeGroupAdoptionEvidence.tabs.every((tab) => !tab.pinned
-      && tab.groupId === nativeGroupAdoptionEvidence.groups.find((group) => group.title === "Main")?.id),
-    "First-run adoption should move all unpinned tabs out of their old native groups into Main.");
-    assert.ok(!nativeGroupAdoptionEvidence.groups.some((group) => ["Old Native Alpha", "Old Native Beta"].includes(group.title)),
-      "First-run adoption should replace pre-existing native group definitions for managed tabs.");
+    const nativeGroupIds = await popup.client.evaluate(`Promise.all(${JSON.stringify(preexistingNativeTabs.ids)}
+      .map((id) => chrome.tabs.get(id).then((tab) => tab.groupId)))`);
+    assert.deepEqual(nativeGroupIds, preexistingNativeTabs.groupIds,
+      "First-run adoption should preserve the browser's existing groups.");
 
     await popup.client.evaluate("(() => { const input=document.querySelector('#group-name'); input.value='Group B'; document.querySelector('#create-form').requestSubmit(); return true; })()");
     const stateAfterCreate = await waitFor(
@@ -716,16 +713,8 @@ test("packaged HiddenTabby manages real Chromium tabs and windows", { timeout: 1
             && tab.groupId === state.activeGroupId && tab.status === "open")),
         "HiddenTabby tracks every child tab in the active group",
       );
-      if (count === 1) {
-        assert.equal(children[0].groupId, -1, "A single managed tab stays natively ungrouped.");
-      } else {
-        await waitFor(
-          () => popup.client.evaluate(`Promise.all(${JSON.stringify(childIds)}.map((id) =>
-            chrome.tabs.get(id).then((tab) => tab.groupId)))`),
-          ([first, second]) => first >= 0 && first === second,
-          "both child tabs join the same native group",
-        );
-      }
+      assert.ok(children.every((tab) => tab.groupId === -1),
+        "Tabs opened from the pinned tab should remain natively ungrouped.");
     }
     await popup.client.evaluate(`chrome.tabs.remove(${JSON.stringify(childIds)})`);
     await waitFor(
@@ -761,18 +750,19 @@ test("packaged HiddenTabby manages real Chromium tabs and windows", { timeout: 1
       "real tab unpinning adoption",
     );
 
-    const manualCloseProbe = await popup.client.evaluate(
-      "chrome.tabs.create({url:'data:text/html,<title>Manual close probe</title>',active:false}).then((tab)=>({id:tab.id,url:tab.url}))",
+    const manualCloseProbeUrl = "data:text/html,<title>Manual close probe</title>";
+    const manualCloseProbeId = await popup.client.evaluate(
+      `chrome.tabs.create({url:${JSON.stringify(manualCloseProbeUrl)},active:false}).then((tab)=>tab.id)`,
     );
     await waitFor(
       () => readState(popup.client),
-      (state) => state.tabs.some((tab) => tab.browserTabId === manualCloseProbe.id),
+      (state) => state.tabs.some((tab) => tab.browserTabId === manualCloseProbeId && tab.url === manualCloseProbeUrl),
       "manual-close probe adoption",
     );
-    await popup.client.evaluate("chrome.tabs.remove(" + manualCloseProbe.id + ")");
+    await popup.client.evaluate("chrome.tabs.remove(" + manualCloseProbeId + ")");
     await waitFor(
       () => readState(popup.client),
-      (state) => !state.tabs.some((tab) => tab.browserTabId === manualCloseProbe.id),
+      (state) => !state.tabs.some((tab) => tab.browserTabId === manualCloseProbeId),
       "manual tab close removes its record",
     );
 
@@ -845,10 +835,10 @@ test("packaged HiddenTabby manages real Chromium tabs and windows", { timeout: 1
     );
     const browserTabEvidence = await popup.client.evaluate("(async () => { const tab=await chrome.tabs.get("
       + firstWindowTabs.tabId
-      + "); const group=await chrome.tabGroups.get(tab.groupId); const pinned=await chrome.tabs.get("
+      + "); const pinned=await chrome.tabs.get("
       + firstWindowTabs.pinnedTabId
-      + "); return {title:group.title,pinned:pinned.pinned,groupId:tab.groupId}; })()");
-    assert.equal(browserTabEvidence.title, "Main", "New tabs should join the active native group.");
+      + "); return {pinned:pinned.pinned,groupId:tab.groupId}; })()");
+    assert.equal(browserTabEvidence.groupId, -1, "New tabs should remain natively ungrouped.");
     assert.equal(browserTabEvidence.pinned, true);
 
     const stateBeforeSwitch = await readState(popup.client);
@@ -1012,9 +1002,9 @@ test("packaged HiddenTabby manages real Chromium tabs and windows", { timeout: 1
     assert.deepEqual(undiscardedSleepingTabs, [],
       "Restored background tabs should be discarded by default after the group switch. "
         + "Undiscarded tabs: " + JSON.stringify(undiscardedSleepingTabs));
-    const manuallyClosedTabs = await popup.client.evaluate("chrome.tabs.query({}).then((tabs)=>tabs.filter((tab)=>tab.url==="
-      + JSON.stringify(manualCloseProbe.url)
-      + ").map((tab)=>({id:tab.id,url:tab.url})))");
+    const manuallyClosedTabs = await popup.client.evaluate(`chrome.tabs.query({}).then((tabs)=>tabs.filter(
+      (tab)=>[tab.url, tab.pendingUrl].includes(${JSON.stringify(manualCloseProbeUrl)})
+    ))`);
     assert.deepEqual(manuallyClosedTabs, [], "A manually closed tab must stay gone across a group switch.");
     assert.equal(restoredMainState.tabs.some((tab) => tab.id === userClosedWindowRecord.id), false,
       "Switching back must not bring back tabs closed with their nonfinal window.");
@@ -1040,7 +1030,7 @@ test("packaged HiddenTabby manages real Chromium tabs and windows", { timeout: 1
         + JSON.stringify(recentDuplicateSessions));
     const firstRestoreEvidence = await popup.client.evaluate("(async () => { const tabs=await chrome.tabs.query({windowId:"
       + firstWindowId
-      + "}); const groups=await Promise.all([...new Set(tabs.filter((tab)=>!tab.pinned&&tab.groupId>=0).map((tab)=>tab.groupId))].map((id)=>chrome.tabGroups.get(id))); return {tabs:tabs.map((tab)=>({id:tab.id,windowId:tab.windowId,pinned:tab.pinned,groupId:tab.groupId,index:tab.index,active:tab.active})),groups:groups.map((group)=>({id:group.id,title:group.title,windowId:group.windowId}))}; })()");
+      + "}); return {tabs:tabs.map((tab)=>({id:tab.id,windowId:tab.windowId,pinned:tab.pinned,groupId:tab.groupId,index:tab.index,active:tab.active}))}; })()");
     const firstRestoredLastActiveRecord = restoredMainState.tabs.find((tab) => tab.id === firstLastActiveRecord.id);
     assert.equal(firstRestoreEvidence.tabs.find((tab) => tab.id === firstRestoredLastActiveRecord?.browserTabId)?.active, true,
       "The first switch back should reactivate the tab chosen before switching.");
@@ -1091,11 +1081,11 @@ test("packaged HiddenTabby manages real Chromium tabs and windows", { timeout: 1
     );
     assert.deepEqual(manuallyRestoredState.liveOrder.map((liveTab) => manuallyRestoredState.state.tabs
       .find((tab) => tab.browserTabId === liveTab.id)?.id), manuallyOrderedDuplicateIds);
-    const restoredEvidence = await popup.client.evaluate("(async () => { const tabs=await chrome.tabs.query({}); const groups=await Promise.all([...new Set(tabs.filter((tab)=>!tab.pinned&&tab.groupId>=0).map((tab)=>tab.groupId))].map((id)=>chrome.tabGroups.get(id))); return {tabs:tabs.map((tab)=>({id:tab.id,windowId:tab.windowId,pinned:tab.pinned,groupId:tab.groupId,index:tab.index,active:tab.active})),groups:groups.map((group)=>({id:group.id,title:group.title,windowId:group.windowId}))}; })()");
-    assert.ok(restoredEvidence.groups.some((group) => group.title === "Main" && group.windowId === firstWindowId));
-    assert.equal(restoredEvidence.groups.some((group) => group.title === "Main" && group.windowId === secondWindow.windowId), false,
-      "A window with only one managed tab should not retain a native group that prompts on tab close: "
-        + JSON.stringify(restoredEvidence));
+    const restoredEvidence = await popup.client.evaluate("(async () => { const tabs=await chrome.tabs.query({}); return {tabs:tabs.map((tab)=>({id:tab.id,windowId:tab.windowId,pinned:tab.pinned,groupId:tab.groupId,index:tab.index,active:tab.active}))}; })()");
+    const restoredTabIds = new Set(manuallyRestoredState.state.tabs
+      .filter((tab) => tab.status === "open").map((tab) => tab.browserTabId));
+    assert.ok(restoredEvidence.tabs.filter((tab) => restoredTabIds.has(tab.id)).every((tab) => tab.groupId === -1),
+      "Repeated workspace switches should restore managed tabs without native groups: " + JSON.stringify(restoredEvidence));
     const restoredSingleton = restoredEvidence.tabs.filter((tab) => tab.windowId === secondWindow.windowId && !tab.pinned);
     assert.equal(restoredSingleton.length, 1,
       "The window should contain one unpinned tab after the group is restored: " + JSON.stringify(restoredEvidence));

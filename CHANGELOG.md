@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Manage workspaces in HiddenTabby without creating native tab groups, preventing new browser-saved copies during workspace switches. Use the popup or Workspace Manager to switch and organize workspaces.
+
 ## 0.2.3 — 2026-11-20
 
 - Restore groups into their existing pinned window after a browser restart when its pinned tabs uniquely identify it.

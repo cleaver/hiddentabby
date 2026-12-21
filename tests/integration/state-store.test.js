@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createEmptyState, createGroup } from "../../src/group-state.js";
+import { createEmptyState, createFirstRunState, createGroup, markTabClosed, STATE_VERSION } from "../../src/group-state.js";
 import {
   migrateStoredState,
   createChromeStorageAdapter,
@@ -79,13 +79,13 @@ test("legacy version zero state migrates and persists the current window fields"
   const store = new StateStore(storage);
 
   const migrated = await store.load();
-  assert.equal(migrated.version, 2);
+  assert.equal(migrated.version, STATE_VERSION);
   assert.equal(migrated.groups[0].name, "Main");
   assert.equal(migrated.defaultGroupId, migrated.groups[0].id);
   assert.deepEqual(migrated.operations, []);
   assert.equal(migrated.windows[0].isOpen, true);
   assert.deepEqual(migrated.windows[0].pinnedTabIds, []);
-  assert.equal(storage.values.get(STATE_STORAGE_KEY).version, 2);
+  assert.equal(storage.values.get(STATE_STORAGE_KEY).version, STATE_VERSION);
 });
 
 test("version one Default state migrates to a renameable Main identity", async () => {
@@ -99,11 +99,31 @@ test("version one Default state migrates to a renameable Main identity", async (
 
   const migrated = await new StateStore(storage).load();
 
-  assert.equal(migrated.version, 2);
+  assert.equal(migrated.version, STATE_VERSION);
   assert.equal(migrated.defaultGroupId, legacy.groups[0].id);
   assert.equal(migrated.groups[0].name, "Main");
   assert.equal(migrated.groups[1].name, "Work");
-  assert.equal(storage.values.get(STATE_STORAGE_KEY).version, 2);
+  assert.equal(storage.values.get(STATE_STORAGE_KEY).version, STATE_VERSION);
+});
+
+test("version two migration preserves closed tabs and pending operations without legacy session IDs", async () => {
+  const storage = new MemoryStorage();
+  const initial = createFirstRunState([
+    { id: 1, windowId: 10, url: "https://legacy.example", title: "Legacy" },
+  ], { createId: idFactory() });
+  const legacy = markTabClosed(initial, 1, "legacy-session");
+  legacy.version = 2;
+  legacy.groups[0].name = "Default";
+  legacy.operations = [{ id: "pending-move", type: "move-tab", payload: {} }];
+  storage.values.set(STATE_STORAGE_KEY, legacy);
+
+  const migrated = await new StateStore(storage).load();
+  assert.deepEqual(migrated, {
+    ...legacy,
+    version: STATE_VERSION,
+    tabs: [{ ...legacy.tabs[0], sessionId: null }],
+  });
+  assert.deepEqual(storage.values.get(STATE_STORAGE_KEY), migrated);
 });
 
 test("version one migration preserves an existing group named Main", async () => {

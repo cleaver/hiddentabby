@@ -67,18 +67,6 @@ function fakeChrome() {
           if (ids.includes(tab.id)) tab.groupId = -1;
         }
       },
-      group: async ({ tabIds, groupId, createProperties }) => {
-        const resolvedId = groupId ?? 70;
-        calls.push(["group", tabIds, resolvedId]);
-        if (createProperties) calls.push(["groupWindow", createProperties.windowId]);
-        for (const tab of windows.flatMap((window) => window.tabs)) {
-          if (tabIds.includes(tab.id)) tab.groupId = resolvedId;
-        }
-        return resolvedId;
-      },
-    },
-    tabGroups: {
-      update: async (id, properties) => calls.push(["groupUpdate", id, properties]),
     },
     sessions: {
       restore: async (id) => ({ id }),
@@ -140,43 +128,11 @@ test("window focus delegates to the normal Chromium windows API", async () => {
   assert.deepEqual(calls, [["windowUpdate", 10, { focused: true }]]);
 });
 
-test("first-run native groups replace existing groups for unpinned managed tabs", async () => {
+test("placeholder creation, sessions, and tab-strip menus use the intended APIs", async () => {
   const { chrome, calls, windows } = fakeChrome();
   windows[0].tabs.push({ id: 5, windowId: 10, groupId: -1, index: 2, url: "https://two.example", title: "Two" });
   const browser = createChromeBrowserApi(chrome);
-  const state = createFirstRunState(windows[0].tabs, { createId: (() => { let id = 0; return () => `m-${++id}`; })() });
-  await browser.adoptInitialTabs(state);
-
-  assert.deepEqual(calls[0], ["ungroup", [1]]);
-  assert.deepEqual(calls.find((call) => call[0] === "group"), ["group", [1, 5], 70]);
-  assert.ok(calls.some((call) => call[0] === "groupWindow" && call[1] === 10),
-    "A new native group must be created in the source tab's window.");
-  assert.deepEqual(calls.find((call) => call[0] === "groupUpdate"), [
-    "groupUpdate",
-    70,
-    { title: "Main", color: "grey" },
-  ]);
-  assert.equal(windows[0].tabs.find((tab) => tab.id === 2).pinned, true);
-});
-
-test("a single managed tab is kept outside native tab groups", async () => {
-  const { chrome, calls, windows } = fakeChrome();
-  const browser = createChromeBrowserApi(chrome);
-  const state = createFirstRunState(windows[0].tabs, { createId: (() => { let id = 0; return () => `s-${++id}`; })() });
-
-  await browser.groupManagedTabs(state, state.activeGroupId, 10);
-
-  assert.equal(windows[0].tabs.find((tab) => tab.id === 1).groupId, -1);
-  assert.deepEqual(calls.find((call) => call[0] === "ungroup"), ["ungroup", [1]]);
-  assert.equal(calls.some((call) => call[0] === "group"), false);
-});
-
-test("tab grouping, placeholder creation, sessions, and tab-strip menus use the intended APIs", async () => {
-  const { chrome, calls, windows } = fakeChrome();
-  windows[0].tabs.push({ id: 5, windowId: 10, groupId: -1, index: 2, url: "https://two.example", title: "Two" });
-  const browser = createChromeBrowserApi(chrome);
-  let state = createFirstRunState(windows[0].tabs, { createId: (() => { let id = 0; return () => `x-${++id}`; })() });
-  await browser.groupManagedTabs(state, state.activeGroupId, 10);
+  const state = createFirstRunState(windows[0].tabs, { createId: (() => { let id = 0; return () => `x-${++id}`; })() });
   const tab = await browser.createPlaceholder(10);
   assert.equal(tab.url, "chrome-extension://test/placeholder.html");
   assert.ok(calls.some((call) => call[0] === "ungroup" && call[1].includes(30)),
@@ -189,7 +145,6 @@ test("tab grouping, placeholder creation, sessions, and tab-strip menus use the 
   assert.deepEqual(await browser.getRecentlyClosed(), [{ id: "session-1" }]);
   await browser.createMoveMenu(state);
 
-  assert.equal(calls.some((call) => call[0] === "groupUpdate" && call[2].title === "Main"), true);
   assert.equal(calls.some((call) => call[0] === "menuCreate"
     && call[1].contexts?.includes("tab")
     && call[1].title === "Move tab to group"), true);

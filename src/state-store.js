@@ -97,6 +97,14 @@ export function validateStoredState(value) {
 
 export function migrateStoredState(value) {
   if (value?.version === STATE_VERSION) return validateStoredState(value);
+  if (value?.version === 2 && Array.isArray(value.tabs)) {
+    // Older session IDs can recreate native groups. Keep their saved URLs.
+    return validateStoredState({
+      ...value,
+      version: STATE_VERSION,
+      tabs: value.tabs.map((tab) => tab?.sessionId ? { ...tab, sessionId: null } : tab),
+    });
+  }
   if (value?.version !== undefined && value.version !== 0 && value.version !== 1) {
     throw new Error(`Cannot migrate HiddenTabby state version ${value.version}.`);
   }
@@ -130,6 +138,7 @@ export function migrateStoredState(value) {
     version: STATE_VERSION,
     defaultGroupId,
     groups,
+    tabs: value.tabs.map((tab) => tab?.sessionId ? { ...tab, sessionId: null } : tab),
     operations: Array.isArray(value.operations) ? value.operations : [],
     windows: value.windows.map((window) => ({
       ...window,
@@ -147,16 +156,11 @@ export class StateStore {
   #createInitialState;
   #state = null;
   #tail = Promise.resolve();
-  #didCreateInitialState = false;
 
   constructor(storage, { createInitialState = () => createEmptyState() } = {}) {
     if (!storage?.get || !storage?.set) throw new Error("StateStore requires get/set storage methods.");
     this.#storage = storage;
     this.#createInitialState = createInitialState;
-  }
-
-  get didCreateInitialState() {
-    return this.#didCreateInitialState;
   }
 
   load() {
@@ -258,7 +262,6 @@ export class StateStore {
       const initial = validateStoredState(await this.#createInitialState());
       await this.#persist(initial);
       this.#state = initial;
-      this.#didCreateInitialState = true;
       return initial;
     }
 
