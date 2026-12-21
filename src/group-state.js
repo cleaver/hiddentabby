@@ -1,4 +1,8 @@
-import { DEFAULT_GROUP_COLOR, workspaceColors } from "./workspace-colors.js";
+import {
+  DEFAULT_GROUP_COLOR,
+  nextWorkspaceColor,
+  workspaceColors,
+} from "./workspace-colors.js";
 
 export const STATE_VERSION = 3;
 export const DEFAULT_GROUP_NAME = "Main";
@@ -95,19 +99,20 @@ export function createFirstRunState(browserTabs, options = {}) {
   return state;
 }
 
-export function createGroup(state, { name, color = DEFAULT_GROUP_COLOR }, options = {}) {
+export function createGroup(state, { name, color }, options = {}) {
   const normalizedName = validateName(name);
   if (state.groups.some((group) => group.name.toLocaleLowerCase() === normalizedName.toLocaleLowerCase())) {
     throw new Error("A group with that name already exists.");
   }
 
-  if (!workspaceColors.has(color)) throw new Error("Choose a supported group color.");
+  const groupColor = color === undefined ? nextWorkspaceColor(state.groups) : color;
+  if (!workspaceColors.has(groupColor)) throw new Error("Choose a supported group color.");
 
   const createId = options.createId ?? (() => crypto.randomUUID());
   const group = {
     id: createId(),
     name: normalizedName,
-    color,
+    color: groupColor,
     order: state.groups.length,
   };
 
