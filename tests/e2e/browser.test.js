@@ -750,18 +750,19 @@ test("packaged HiddenTabby manages real Chromium tabs and windows", { timeout: 1
       "real tab unpinning adoption",
     );
 
-    const manualCloseProbe = await popup.client.evaluate(
-      "chrome.tabs.create({url:'data:text/html,<title>Manual close probe</title>',active:false}).then((tab)=>({id:tab.id,url:tab.url}))",
+    const manualCloseProbeUrl = "data:text/html,<title>Manual close probe</title>";
+    const manualCloseProbeId = await popup.client.evaluate(
+      `chrome.tabs.create({url:${JSON.stringify(manualCloseProbeUrl)},active:false}).then((tab)=>tab.id)`,
     );
     await waitFor(
       () => readState(popup.client),
-      (state) => state.tabs.some((tab) => tab.browserTabId === manualCloseProbe.id),
+      (state) => state.tabs.some((tab) => tab.browserTabId === manualCloseProbeId && tab.url === manualCloseProbeUrl),
       "manual-close probe adoption",
     );
-    await popup.client.evaluate("chrome.tabs.remove(" + manualCloseProbe.id + ")");
+    await popup.client.evaluate("chrome.tabs.remove(" + manualCloseProbeId + ")");
     await waitFor(
       () => readState(popup.client),
-      (state) => !state.tabs.some((tab) => tab.browserTabId === manualCloseProbe.id),
+      (state) => !state.tabs.some((tab) => tab.browserTabId === manualCloseProbeId),
       "manual tab close removes its record",
     );
 
@@ -1001,9 +1002,9 @@ test("packaged HiddenTabby manages real Chromium tabs and windows", { timeout: 1
     assert.deepEqual(undiscardedSleepingTabs, [],
       "Restored background tabs should be discarded by default after the group switch. "
         + "Undiscarded tabs: " + JSON.stringify(undiscardedSleepingTabs));
-    const manuallyClosedTabs = await popup.client.evaluate("chrome.tabs.query({}).then((tabs)=>tabs.filter((tab)=>tab.url==="
-      + JSON.stringify(manualCloseProbe.url)
-      + ").map((tab)=>({id:tab.id,url:tab.url})))");
+    const manuallyClosedTabs = await popup.client.evaluate(`chrome.tabs.query({}).then((tabs)=>tabs.filter(
+      (tab)=>[tab.url, tab.pendingUrl].includes(${JSON.stringify(manualCloseProbeUrl)})
+    ))`);
     assert.deepEqual(manuallyClosedTabs, [], "A manually closed tab must stay gone across a group switch.");
     assert.equal(restoredMainState.tabs.some((tab) => tab.id === userClosedWindowRecord.id), false,
       "Switching back must not bring back tabs closed with their nonfinal window.");
