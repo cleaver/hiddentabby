@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — 2026-12-21
 
 - Choose from 27 solid and two-tone workspace colors. The toolbar icon shows the active workspace color, and its tooltip shows the workspace name.
 - Assign new groups the first unused color from a curated complementary sequence, then reuse the least-used color when the palette is full.
