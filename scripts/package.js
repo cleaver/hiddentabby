@@ -29,6 +29,8 @@ const extensionFiles = [
   "src/service-worker.js",
   "src/chrome-browser.js",
   "src/group-state.js",
+  "src/workspace-colors.js",
+  "src/toolbar-workspace.js",
   "src/pin-onboarding-state.js",
   "src/settings.js",
   "src/state-store.js",

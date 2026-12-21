@@ -1,3 +1,4 @@
+import { workspaceColorBackground, workspaceColors } from "./src/workspace-colors.js";
 import {
   PIN_ONBOARDING_STORAGE_KEY,
   reconcilePinOnboardingPreference,
@@ -16,28 +17,6 @@ const collapsedGroupIds = new Set();
 const tabDragDataType = "application/x-hiddentabby-tab-id";
 let draggedTabId = null;
 
-const colors = [
-  "grey",
-  "blue",
-  "red",
-  "yellow",
-  "green",
-  "pink",
-  "purple",
-  "cyan",
-  "orange",
-];
-const colorValues = {
-  grey: "#929aa5",
-  blue: "#61a9ff",
-  red: "#ff6f73",
-  yellow: "#f1c75b",
-  green: "#54c58c",
-  pink: "#f27bb7",
-  purple: "#b397ff",
-  cyan: "#51d4dc",
-  orange: "#ffa45d",
-};
 const tabEditLockErrorMessage =
   "Tabs cannot be edited right now (user may be dragging a tab).";
 const stateLoadRetryDelayMs = 400;
@@ -237,21 +216,19 @@ function makeColorPalette(selectedColor, label, groupId) {
   legend.textContent = `Color for ${label}`;
   palette.append(legend);
 
-  for (const color of colors) {
+  for (const [color, { name }] of workspaceColors) {
     const choice = document.createElement("label");
     choice.className = "color-choice";
     const radio = document.createElement("input");
     radio.type = "radio";
     radio.name = `group-color-${groupId}`;
     radio.value = color;
-    radio.setAttribute(
-      "aria-label",
-      `${color[0].toUpperCase()}${color.slice(1)}`,
-    );
+    radio.setAttribute("aria-label", name);
+    choice.title = name;
     radio.checked = color === selectedColor;
     const swatch = document.createElement("span");
     swatch.className = "color-swatch";
-    swatch.style.setProperty("--swatch-color", colorValues[color]);
+    swatch.style.setProperty("--swatch-color", workspaceColorBackground(color));
     swatch.setAttribute("aria-hidden", "true");
     choice.append(radio, swatch);
     palette.append(choice);
@@ -293,10 +270,7 @@ function makeGroupCard(group, index, state, windowLabels, managerTabContext) {
   titleRow.className = "group-title-row";
   const dot = document.createElement("span");
   dot.className = "color-dot";
-  dot.style.setProperty(
-    "--group-color",
-    colorValues[group.color] ?? colorValues.grey,
-  );
+  dot.style.setProperty("--group-color", workspaceColorBackground(group.color));
   dot.setAttribute("aria-hidden", "true");
   const title = document.createElement("h3");
   title.className = "group-title";

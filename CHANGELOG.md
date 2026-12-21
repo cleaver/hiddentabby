@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Choose from 27 solid and two-tone workspace colors. The toolbar icon shows the active workspace color, and its tooltip shows the workspace name.
+
 - Manage workspaces in HiddenTabby without creating native tab groups, preventing new browser-saved copies during workspace switches. Use the popup or Workspace Manager to switch and organize workspaces.
 
 ## 0.2.3 — 2026-11-20

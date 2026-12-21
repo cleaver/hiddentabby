@@ -1,3 +1,4 @@
+import { registerWorkspaceToolbar } from "./toolbar-workspace.js";
 import { createChromeBrowserApi } from "./chrome-browser.js";
 import {
   PIN_ONBOARDING_STORAGE_KEY,
@@ -101,6 +102,7 @@ if (globalThis.chrome?.runtime?.onInstalled) {
   const store = new StateStore(storage, {
     createInitialState: createInitialStateFactory(browser),
   });
+  registerWorkspaceToolbar(chrome);
   registerServiceWorker(chrome, new WorkspaceController({
     store,
     browser,

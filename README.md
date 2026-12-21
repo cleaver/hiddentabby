@@ -10,7 +10,7 @@ HiddenTabby is a local-only Manifest V3 extension for Chrome and Brave. It organ
 
 On first run, HiddenTabby creates **Main** and adds existing unpinned tabs from normal windows. You can rename Main like any other group; its role is kept independently of its name. New unpinned tabs join the active group. Pinned tabs and incognito windows are excluded. A new group does not become active when created.
 
-Use the toolbar popup to switch groups or create one. Choose **Manage groups** for rename, color, ordering, deletion, and tab moves.
+Use the toolbar popup to switch groups or create one. Choose **Manage groups** for rename, ordering, deletion, tab moves, and 27 solid and two-tone colors. The toolbar icon takes on the active workspace color. Hover over the icon to see the workspace name.
 
 Restored background tabs are unloaded after group switches by default and reload when selected. To keep them loaded, check **Keep restored background tabs loaded** on the extension's **Details** page from `chrome://extensions` in Chrome or `brave://extensions` in Brave.
 

@@ -1,3 +1,5 @@
+import { workspaceColorBackground } from "./src/workspace-colors.js";
+
 const groupsElement = document.querySelector("#groups");
 const statusElement = document.querySelector("#status");
 const windowCountElement = document.querySelector("#window-count");
@@ -30,7 +32,7 @@ function makeGroupButton(group, state) {
   nameWrap.className = "group-name-wrap";
   const dot = document.createElement("span");
   dot.className = "color-dot";
-  dot.style.setProperty("--group-color", group.color);
+  dot.style.setProperty("--group-color", workspaceColorBackground(group.color));
   dot.setAttribute("aria-hidden", "true");
   const name = document.createElement("span");
   name.className = "group-name";

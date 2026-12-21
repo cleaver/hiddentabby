@@ -583,17 +583,17 @@ test("packaged HiddenTabby manages real Chromium tabs and windows", { timeout: 1
       return { width: box.width, scrollWidth: palette.scrollWidth, clientWidth: palette.clientWidth, choices };
     })()`);
     assert.ok(initialColorPalette, "The workspace manager should keep the group color choices visible.");
-    assert.equal(initialColorPalette.choices.length, 9);
+    assert.equal(initialColorPalette.choices.length, 27);
     assert.ok(initialColorPalette.choices.every((choice) => choice.width >= 28 && choice.height >= 28),
       "Each color should have a usable target in the workspace manager: " + JSON.stringify(initialColorPalette));
     assert.ok(initialColorPalette.scrollWidth <= initialColorPalette.clientWidth,
       "The color palette should fit in the workspace manager: " + JSON.stringify(initialColorPalette));
     await workspaceManagerClient.evaluate(`(() => {
-      const purple = [...document.querySelectorAll(".group-card")]
+      const peachPlum = [...document.querySelectorAll(".group-card")]
         .find((item) => item.querySelector(".group-title")?.textContent === "Main")
-        ?.querySelector('.color-palette input[value="purple"]');
-      if (!purple) throw new Error("Purple color choice is missing.");
-      purple.click();
+        ?.querySelector('.color-palette input[value="peach-plum"]');
+      if (!peachPlum) throw new Error("Peach + Plum color choice is missing.");
+      peachPlum.click();
     })()`);
     const recoloredMain = await waitFor(
       () => workspaceManagerClient.evaluate(`(async () => {
@@ -606,10 +606,25 @@ test("packaged HiddenTabby manages real Chromium tabs and windows", { timeout: 1
         return { color: group?.color, choiceCount: palette?.querySelectorAll('input[type="radio"]').length,
           selected: palette?.querySelector('input[type="radio"]:checked')?.value };
       })()`),
-      (result) => result?.color === "purple" && result.choiceCount === 9 && result.selected === "purple",
+      (result) => result?.color === "peach-plum" && result.choiceCount === 27 && result.selected === "peach-plum",
       "persistent workspace-manager color selection",
     );
-    assert.equal(recoloredMain.color, "purple");
+    assert.equal(recoloredMain.color, "peach-plum");
+    await waitFor(
+      () => popup.client.evaluate(`(() => {
+        const button = [...document.querySelectorAll(".group-choice")]
+          .find((item) => item.querySelector(".group-name")?.textContent === "Main");
+        const dot = button?.querySelector(".color-dot");
+        return dot && getComputedStyle(dot).backgroundImage;
+      })()`),
+      (background) => background?.startsWith("linear-gradient("),
+      "popup shows the two-tone workspace color",
+    );
+    await waitFor(
+      () => workspaceManagerClient.evaluate("chrome.action.getTitle({})"),
+      (title) => title === "HiddenTabby · Main",
+      "toolbar tooltip shows the active workspace",
+    );
     const containerControls = await workspaceManagerClient.evaluate("({card:document.querySelector('#brave-container-card'),settingsLink:document.querySelector('#open-brave-container-settings'),helpLink:document.querySelector('#brave-containers-help')})");
     assert.deepEqual(containerControls, { card: null, settingsLink: null, helpLink: null },
       "The Workspace Manager should not expose Brave Container controls.");
@@ -1532,8 +1547,10 @@ test("packaged HiddenTabby manages real Chromium tabs and windows", { timeout: 1
       return { count: choices.length, rows: new Set(choices.map((item) => Math.round(item.getBoundingClientRect().top))).size,
         gap: getComputedStyle(palette).columnGap };
     })()`);
-    assert.deepEqual(managerPaletteLayout, { count: 9, rows: 1, gap: "4px" },
-      "The full workspace manager should keep the palette compact and on one line at desktop width.");
+    assert.equal(managerPaletteLayout.count, 27);
+    assert.equal(managerPaletteLayout.gap, "4px");
+    assert.ok(managerPaletteLayout.rows > 1 && managerPaletteLayout.rows <= 4,
+      "The full workspace manager should wrap the palette into compact rows at desktop width.");
     await managerClient.evaluate(`(() => {
       const card = [...document.querySelectorAll(".group-card")]
         .find((item) => item.querySelector(".group-title")?.textContent === "Main");
@@ -1870,7 +1887,7 @@ test("packaged HiddenTabby manages real Chromium tabs and windows", { timeout: 1
       return palette ? { count: palette.querySelectorAll('input[type="radio"]').length,
         selected: palette.querySelector('input[type="radio"]:checked')?.value } : null;
     })()`);
-    assert.deepEqual(managerColorPalette, { count: 9, selected: "green" },
+    assert.deepEqual(managerColorPalette, { count: 27, selected: "green" },
       "The full workspace manager should retain the same persistent group color palette.");
     const accessibilityTree = await managerAgainClient.send("Accessibility.getFullAXTree");
     const buttonNames = accessibilityTree.nodes
@@ -2839,16 +2856,14 @@ test("workspace manager pages track windows opened or detached after load", { ti
     await waitFor(() => readState(secondManagerClient),
       (state) => state.tabs.some((tab) => tab.browserTabId === secondManagerWindow.tabId),
       "second manager tab adoption");
-    const soleManagerDeleteState = await secondManagerClient.evaluate(`(async () => {
+    const soleManagerDeleteState = await waitFor(() => secondManagerClient.evaluate(`(async () => {
       const state = (await chrome.runtime.sendMessage({type:'state:get'})).value;
       const record = state.tabs.find((tab) => tab.browserTabId === ${secondManagerWindow.tabId});
       const row = record && document.querySelector('.tab-row[data-tab-id="' + record.id + '"]');
       const button = row?.querySelector('.tab-delete-button');
       return { rowFound: Boolean(row), disabled: button?.disabled ?? false,
         label: button?.getAttribute('aria-label'), title: button?.getAttribute('title') };
-    })()`);
-    assert.equal(soleManagerDeleteState.rowFound, true,
-      "The manager should render its own tab in the active group.");
+    })()`), (result) => result.rowFound, "the manager renders its own tab in the active group");
     assert.equal(soleManagerDeleteState.disabled, true,
       "The only full-page Workspace Manager tab should not be deletable from itself.");
     assert.match(soleManagerDeleteState.label, /only tab in this window/i,
@@ -3068,7 +3083,7 @@ test("a window added to an inactive group returns on the next group switch", { t
       "Main group anchor tab");
 
     const createdGroup = await control.client.evaluate(
-      "chrome.runtime.sendMessage({type:'group:create',details:{name:'Second'}})",
+      "chrome.runtime.sendMessage({type:'group:create',details:{name:'Second',color:'mint-ink'}})",
     );
     assert.equal(createdGroup.ok, true, createdGroup.error);
     const secondGroupId = createdGroup.value.groups.find((group) => group.name === "Second").id;
@@ -3077,6 +3092,11 @@ test("a window added to an inactive group returns on the next group switch", { t
     );
     assert.equal(firstSwitch.ok, true, firstSwitch.error);
     assert.equal(firstSwitch.value.state.activeGroupId, secondGroupId);
+    await waitFor(
+      () => control.client.evaluate("chrome.action.getTitle({})"),
+      (title) => title === "HiddenTabby · Second",
+      "toolbar tooltip follows a workspace switch",
+    );
 
     // Ctrl+N creates a normal window whose new-tab page is then navigated to a
     // real site, matching the user's scenario rather than an empty placeholder.

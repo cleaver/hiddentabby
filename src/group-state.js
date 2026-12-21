@@ -1,6 +1,8 @@
+import { DEFAULT_GROUP_COLOR, workspaceColors } from "./workspace-colors.js";
+
 export const STATE_VERSION = 3;
 export const DEFAULT_GROUP_NAME = "Main";
-export const DEFAULT_GROUP_COLOR = "grey";
+export { DEFAULT_GROUP_COLOR };
 
 const BROWSER_NEW_TAB_URLS = new Set([
   "chrome://newtab",
@@ -42,18 +44,6 @@ function isBrowserNewTabPage(tab) {
   return BROWSER_NEW_TAB_URLS.has(normalized)
     || normalized === "chrome-search://local-ntp" && parsed.pathname === "/local-ntp.html";
 }
-
-const TAB_GROUP_COLORS = new Set([
-  "grey",
-  "blue",
-  "red",
-  "yellow",
-  "green",
-  "pink",
-  "purple",
-  "cyan",
-  "orange",
-]);
 
 export function createEmptyState({ createId = () => crypto.randomUUID() } = {}) {
   const defaultGroup = {
@@ -111,7 +101,7 @@ export function createGroup(state, { name, color = DEFAULT_GROUP_COLOR }, option
     throw new Error("A group with that name already exists.");
   }
 
-  if (!TAB_GROUP_COLORS.has(color)) throw new Error("Choose a supported group color.");
+  if (!workspaceColors.has(color)) throw new Error("Choose a supported group color.");
 
   const createId = options.createId ?? (() => crypto.randomUUID());
   const group = {
@@ -146,7 +136,7 @@ export function renameGroup(state, groupId, name) {
 
 export function recolorGroup(state, groupId, color) {
   requireGroup(state, groupId);
-  if (!TAB_GROUP_COLORS.has(color)) throw new Error("Choose a supported group color.");
+  if (!workspaceColors.has(color)) throw new Error("Choose a supported group color.");
 
   return {
     ...state,
