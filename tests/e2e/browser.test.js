@@ -270,14 +270,16 @@ test("packaged HiddenTabby manages real Chromium tabs and windows", { timeout: 1
       (value) => value === "complete",
       "Chrome extension Details page load",
     );
-    const extensionOptionsLink = await extensionDetailsClient.evaluate(`(() => {
-      const manager = document.querySelector("extensions-manager");
-      const details = manager?.shadowRoot?.querySelector("extensions-detail-view");
-      const link = details?.shadowRoot?.querySelector("#extensionsOptions");
-      if (!link) return null;
-      return { text: link.innerText, hidden: link.hidden, disabled: link.hasAttribute("disabled") };
-    })()`);
-    assert.ok(extensionOptionsLink, "Chrome should expose HiddenTabby's options entry on its extension Details page.");
+    await waitFor(
+      () => extensionDetailsClient.evaluate(`(() => {
+        const manager = document.querySelector("extensions-manager");
+        const details = manager?.shadowRoot?.querySelector("extensions-detail-view");
+        const link = details?.shadowRoot?.querySelector("#extensionsOptions");
+        return Boolean(link && !link.hidden && !link.hasAttribute("disabled"));
+      })()`),
+      Boolean,
+      "HiddenTabby's options entry on the Chrome extension Details page",
+    );
     await extensionDetailsClient.evaluate(`(() => {
       document.querySelector("extensions-manager").shadowRoot
         .querySelector("extensions-detail-view").shadowRoot
